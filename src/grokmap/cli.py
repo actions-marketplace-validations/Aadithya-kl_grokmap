@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -143,8 +144,18 @@ def cmd_status(args) -> int:
         if args.json:
             print(text)
             return 0
+    if args.top < 0:
+        print("grokmap status: --top must be 0 or greater", file=sys.stderr)
+        return 2
+    limit = None if args.top == 0 else args.top
+    if args.format == "csv":
+        writer = csv.writer(sys.stdout)
+        writer.writerow(["path", "lines", "ai_lines", "unread", "debt_pct"])
+        for p, s in sorted(res.files.items()):
+            writer.writerow([p, s.lines, s.ai, s.unread, round(s.debt_pct, 1)])
+        return 0
     if args.markdown:
-        print(_markdown_summary(root.name, scan.head, res, args.top))
+        print(_markdown_summary(root.name, scan.head, res, limit))
         return 0
     t = res.total
     if scan.head is None:
@@ -175,7 +186,7 @@ def cmd_status(args) -> int:
         print(f"  Critical paths       {_debt_label(c.debt_pct, c.ai)} debt over {c.lines:,} lines")
     if t.people:
         print(f"  Understood by        {', '.join(f'{p} ({n:,})' for p, n in t.people.most_common(5))}")
-    risky = sorted(((p, s) for p, s in res.files.items() if s.debt > 0), key=lambda x: -x[1].debt)[: args.top]
+    risky = sorted(((p, s) for p, s in res.files.items() if s.debt > 0), key=lambda x: -x[1].debt)[:limit]
     if risky:
         print()
         print(_c(ROW.format("Riskiest files", "lines", "AI", "unverified", "debt"), "1"))
@@ -190,7 +201,7 @@ def cmd_status(args) -> int:
     return 0
 
 
-def _markdown_summary(name, head, res, top: int) -> str:
+def _markdown_summary(name, head, res, top: int | None) -> str:
     t = res.total
     from grokmap.prdiff import md_code
 
@@ -314,7 +325,7 @@ def cmd_badge(args) -> int:
         text = render_endpoint(res.total.debt_pct, res.total.ai, args.label) + "\n"
         out = Path(args.output) if args.output else root / "grokmap-badge.json"
     else:
-        text = render_badge(res.total.debt_pct, res.total.ai, args.label)
+        text = render_badge(res.total.debt_pct, res.total.ai, args.label, style=args.style)
         out = Path(args.output) if args.output else root / "grokmap-badge.svg"
     safe_write(out, text, None if args.output else root)
     print(f"grokmap: wrote {out} ({res.total.debt_pct:.0f}% comprehension debt)")
@@ -563,6 +574,9 @@ def cmd_critical(args) -> int:
     except ValueError as exc:
         print(f"grokmap critical: {exc}", file=sys.stderr)
         return 2
+    if args.json:
+        print(json.dumps({"schema_version": SCHEMA_VERSION, "paths": updated, "remove": args.remove}, indent=2))
+        return 0
     verb = "no longer critical" if args.remove else "marked critical"
     print(
         f"grokmap: {verb}: {', '.join(globs)} ({path.name} lists {len(updated)} critical pattern{'s' if len(updated) != 1 else ''})"
@@ -651,6 +665,9 @@ def cmd_ignore(args) -> int:
     except ValueError as exc:
         print(f"grokmap ignore: {exc}", file=sys.stderr)
         return 2
+    if args.json:
+        print(json.dumps({"schema_version": SCHEMA_VERSION, "paths": updated, "remove": args.remove}, indent=2))
+        return 0
     verb = "no longer ignoring" if args.remove else "ignoring"
     print(
         f"grokmap: {verb} {', '.join(globs)} ({path.name} now excludes {len(updated)} pattern{'s' if len(updated) != 1 else ''})"
@@ -859,9 +876,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_tour)
 
     s = sub.add_parser("status", help="summary of comprehension debt and the riskiest files")
-    s.add_argument("--top", type=int, default=10)
+    s.add_argument("--top", type=int, default=10, help="max riskiest files to show (0 for all, default: 10)")
     s.add_argument("--json", action="store_true", help="machine-readable output")
     s.add_argument("--markdown", action="store_true", help="markdown summary (for PR comments and CI job summaries)")
+    s.add_argument("--format", choices=("text", "csv"), default="text", help="output format (default: text)")
     s.add_argument("--json-out", metavar="FILE", help="also write the --json output to FILE, from the same scan")
     s.add_argument("--no-cache", action="store_true")
     s.set_defaults(func=cmd_status)
@@ -897,7 +915,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("badge", help="write an SVG README badge")
     s.add_argument("-o", "--output")
-    s.add_argument("--label", default="comprehension debt")
+    s.add_argument("--label", default="comprehension debt", help="badge label for SVG and JSON output")
+    s.add_argument("--style", choices=("flat", "flat-square"), default="flat", help="SVG badge style (default: flat)")
     s.add_argument("--json", action="store_true", help="write a shields.io endpoint JSON instead of an SVG")
     s.add_argument("--no-cache", action="store_true")
     s.add_argument("--allow-shallow", action="store_true", help="decide even on a shallow clone (numbers will be incomplete)")
@@ -960,6 +979,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("critical", help="mark files or folders as critical paths (adds them to critical in .grokmap.toml)")
     s.add_argument("paths", nargs="+", help="files or folders, relative to the repository root, or globs")
     s.add_argument("--remove", action="store_true", help="stop treating them as critical")
+    s.add_argument("--json", action="store_true", help="print the updated critical paths as JSON")
     s.set_defaults(func=cmd_critical)
 
     s = sub.add_parser("config", help="show the Grok-map settings, or change one: config set pass_score 0.8")
@@ -978,6 +998,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("ignore", help="leave files or folders out of Grok-map (adds them to exclude in .grokmap.toml)")
     s.add_argument("paths", nargs="+", help="files or folders, relative to the repository root, or globs")
     s.add_argument("--remove", action="store_true", help="stop ignoring them")
+    s.add_argument("--json", action="store_true", help="print the updated ignore patterns as JSON")
     s.set_defaults(func=cmd_ignore)
 
     s = sub.add_parser("lines", help="per-line states for one file, as an editor sees it (used by the VS Code extension)")

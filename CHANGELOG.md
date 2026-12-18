@@ -4,6 +4,8 @@
 
 ### Added
 
+- `grokmap critical --json` and `grokmap ignore --json` report the updated paths, schema version and whether `--remove` was used.
+- `grokmap badge --style flat-square` draws square corners. The default stays rounded. Custom labels containing double quotes now produce valid SVG.
 - `grokmap check --quiet` (or `-q`) suppresses stdout, including JSON, while keeping exit codes and stderr diagnostics.
 - `--json` flag for `grokmap check` and `grokmap who`, emitting structured JSON with `schema_version` while preserving `check` exit codes.
 - **CLI:** `grokmap --no-color` and the `NO_COLOR` environment variable disable ANSI color codes in terminal output (JSON output is unchanged).
@@ -12,6 +14,11 @@
 - **VS Code extension:** Polish (`pl`) translation.
 - **VS Code extension:** Dutch (`nl`) translation.
 - **VS Code extension:** Italian (`it`) translation.
+
+### Changed
+
+- `grokmap status --top 0` now lists all files with comprehension debt (in both plain and `--markdown` output) instead of returning an empty table, and negative `--top` values exit with code 2.
+- Cold scans read Git blame metadata once per commit per file instead of once per line.
 
 ## [0.8.3] - 2026-12-05
 

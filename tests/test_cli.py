@@ -1,5 +1,7 @@
+import csv
 import json
 import re
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -18,6 +20,43 @@ def test_status_and_json(mixed_repo, capsys):
     code, out, _ = run(capsys, "-C", str(mixed_repo.root), "status", "--json")
     data = json.loads(out)
     assert data["total"]["ai"] == 12 and data["files"]["src/bot.py"]["tools"] == {"copilot": 5}
+
+
+def test_status_top_limit_and_unlimited(mixed_repo, capsys):
+    root = str(mixed_repo.root)
+    code, out_one, _ = run(capsys, "-C", root, "status", "--top", "1")
+    assert code == 0
+    assert "src/ai.py" in out_one
+    assert "src/bot.py" not in out_one
+
+    code, out_all, _ = run(capsys, "-C", root, "status", "--top", "0")
+    assert code == 0
+    assert "src/ai.py" in out_all
+    assert "src/bot.py" in out_all
+
+    code, md_one, _ = run(capsys, "-C", root, "status", "--markdown", "--top", "1")
+    assert code == 0 and "src/ai.py" in md_one and "src/bot.py" not in md_one
+
+    code, md_all, _ = run(capsys, "-C", root, "status", "--markdown", "--top", "0")
+    assert code == 0 and "src/ai.py" in md_all and "src/bot.py" in md_all
+
+    code, _, err = run(capsys, "-C", root, "status", "--top", "-1")
+    assert code == 2 and "--top" in err
+
+
+def test_status_csv(mixed_repo, capsys):
+    root = str(mixed_repo.root)
+    _, out, _ = run(capsys, "-C", root, "status", "--json")
+    files = json.loads(out)["files"]
+    code, out, _ = run(capsys, "-C", root, "status", "--format", "csv")
+    assert code == 0 and "Comprehension debt" not in out
+    rows = list(csv.reader(out.splitlines()))
+    assert rows[0] == ["path", "lines", "ai_lines", "unread", "debt_pct"]
+    assert len(rows) - 1 == len(files)
+    assert [row[0] for row in rows[1:]] == sorted(files)
+    for row in rows[1:]:
+        assert int(row[1]) >= 0 and int(row[2]) >= 0 and int(row[3]) >= 0
+        float(row[4])
 
 
 def test_status_json_out_matches_json_from_one_run(mixed_repo, capsys, tmp_path):
@@ -50,6 +89,18 @@ def test_check_exit_codes(mixed_repo, capsys):
     assert run(capsys, "-C", root, "check", "--max-debt", "80")[0] == 0
     code, out, _ = run(capsys, "-C", root, "check", "--critical")
     assert code == 0 and "no critical paths" in out
+
+
+@pytest.mark.parametrize("command", ["critical", "ignore"])
+def test_path_edits_json(mixed_repo, capsys, command):
+    args = ("-C", str(mixed_repo.root), command)
+    code, out, _ = run(capsys, *args, "src", "README.md", "--json")
+    assert code == 0
+    assert json.loads(out) == {"schema_version": 1, "paths": ["src/**", "README.md"], "remove": False}
+
+    code, out, _ = run(capsys, *args, "src", "--remove", "--json")
+    assert code == 0
+    assert json.loads(out) == {"schema_version": 1, "paths": ["README.md"], "remove": True}
 
 
 def test_quiz_then_mark_round_trip(mixed_repo, capsys):
@@ -95,6 +146,27 @@ def test_report_has_no_per_person_table_unless_asked(mixed_repo, capsys, tmp_pat
     assert '"by_person":false' in plain.read_text(encoding="utf-8")
     assert '"by_person":true' in ranked.read_text(encoding="utf-8")
     assert 'id="by-person-card" hidden' in plain.read_text(encoding="utf-8")
+
+
+def test_badge_style_and_custom_label(mixed_repo, capsys, tmp_path):
+    output = tmp_path / "badge.svg"
+    args = ("-C", str(mixed_repo.root), "badge", "-o", str(output))
+
+    assert run(capsys, *args)[0] == 0
+    default = output.read_bytes()
+    assert run(capsys, *args, "--style", "flat")[0] == 0
+    assert output.read_bytes() == default
+    assert ET.fromstring(default).find(".//{*}clipPath/{*}rect").get("rx") == "3"
+
+    label = 'ai debt & "review" <team>'
+    assert run(capsys, *args, "--style", "flat-square", "--label", label)[0] == 0
+    svg = ET.parse(output).getroot()
+    assert svg.find(".//{*}clipPath/{*}rect").get("rx") == "0"
+    assert svg.get("aria-label").startswith(label + ": ")
+    assert label in [text.text for text in svg.iter("{http://www.w3.org/2000/svg}text")]
+
+    assert run(capsys, *args, "--json", "--label", label)[0] == 0
+    assert json.loads(output.read_text())["label"] == label
 
 
 def test_report_and_badge(mixed_repo, capsys, tmp_path):
