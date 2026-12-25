@@ -116,6 +116,14 @@ def _debt_label(pct: float, ai: int) -> str:
     return _c(f"{pct:.1f}%", code)
 
 
+_STATUS_SORT_KEYS = {
+    "debt": lambda x: (-x[1].debt, x[0]),
+    "lines": lambda x: (-x[1].lines, x[0]),
+    "ai": lambda x: (-x[1].ai, x[0]),
+    "name": lambda x: (x[0],),
+}
+
+
 def cmd_status(args) -> int:
     root, cfg = _context(args)
     scan, res = _analyze(root, cfg, args.no_cache)
@@ -161,7 +169,8 @@ def cmd_status(args) -> int:
         for p, s in sorted(files.items()):
             writer.writerow([p, s.lines, s.ai, s.unread, round(s.debt_pct, 1)])
         return 0
-    rows = sorted(((p, s) for p, s in files.items() if filtered or s.debt > 0), key=lambda x: -x[1].debt)[:limit]
+    sort_key = _STATUS_SORT_KEYS[args.sort]
+    rows = sorted(((p, s) for p, s in files.items() if filtered or s.debt > 0), key=sort_key)[:limit]
     if args.markdown:
         print(_markdown_summary(root.name, scan.head, res, rows, filtered))
         return 0
@@ -600,7 +609,7 @@ def cmd_critical(args) -> int:
 
 
 def cmd_config(args) -> int:
-    from grokmap.config import SETTABLE, config_source, set_value
+    from grokmap.config import SETTABLE, config_source, reset_value, set_value
 
     root = gitutil.repo_root(Path(args.repo or ".").resolve())
     if args.action == "set":
@@ -613,6 +622,17 @@ def cmd_config(args) -> int:
             print(f"grokmap config: {exc}", file=sys.stderr)
             return 2
         print(f"grokmap: {args.values[0]} = {value} in {path.name}; commit it so your team uses it too")
+        return 0
+    if args.action == "reset":
+        if len(args.values) != 1:
+            print(f"usage: grokmap config reset KEY   (KEY: {', '.join(SETTABLE)})", file=sys.stderr)
+            return 2
+        try:
+            path, value = reset_value(root, args.values[0])
+        except ValueError as exc:
+            print(f"grokmap config: {exc}", file=sys.stderr)
+            return 2
+        print(f"grokmap: {args.values[0]} = {value} (default) in {path.name}; commit it so your team uses it too")
         return 0
     cfg = load_config(root)
     data = {
@@ -988,6 +1008,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("status", help="summary of comprehension debt and the riskiest files")
     s.add_argument("--top", type=int, default=10, help="max files to show in text or Markdown (0 for all, default: 10)")
+    s.add_argument(
+        "--sort",
+        choices=("debt", "lines", "ai", "name"),
+        default="debt",
+        help="sort order for the file list (default: debt)",
+    )
     s.add_argument("--author", metavar="NAME_OR_EMAIL", help="only list files this person understands")
     s.add_argument("--json", action="store_true", help="machine-readable output")
     s.add_argument("--markdown", action="store_true", help="markdown summary (for PR comments and CI job summaries)")
@@ -1099,8 +1125,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_critical)
 
     s = sub.add_parser("config", help="show the Grok-map settings, or change one: config set pass_score 0.8")
-    s.add_argument("action", nargs="?", choices=["show", "set"], default="show")
-    s.add_argument("values", nargs="*", help="for set: KEY VALUE")
+    s.add_argument("action", nargs="?", choices=["show", "set", "reset"], default="show")
+    s.add_argument("values", nargs="*", help="for set: KEY VALUE; for reset: KEY")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_config)
 
