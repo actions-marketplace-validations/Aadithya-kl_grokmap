@@ -255,7 +255,7 @@ Commit `.grokmap/ledger.jsonl` so your whole team shares one map. It's one JSON 
 
 | Command | What it does |
 |---|---|
-| `grokmap tour` | A first look at any repository in one command: how much AI wrote, how much anyone understands, where to start, and a quiz to try. Writes nothing. |
+| `grokmap tour` | A first look at any repository in one command: how much AI wrote, how much anyone understands, where to start, and a quiz to try. Writes nothing. `--json` for scripts. |
 | `grokmap status [--author NAME_OR_EMAIL]` | Debt, AI share, who understands what, riskiest files. `--author` filters the file list by who understands the code. `--json` and `--markdown` for scripts and PR comments. |
 | `grokmap report [-o file] [--open]` | Self-contained HTML heatmap: a zoomable treemap, hover details, filterable file table, light and dark themes. |
 | `grokmap quiz [paths] [--uncommitted \| --staged \| --diff main]` | A quiz brief for your agent: the exact lines you haven't shown you understand, plus grading rules. `--level hard` for tougher questions and stricter grading. |
@@ -317,6 +317,23 @@ jobs:
 - **Pushes to main:** refreshes a README badge on the `grokmap-badge` branch. Add it to your README with
   `[![comprehension debt](https://raw.githubusercontent.com/OWNER/REPO/grokmap-badge/grokmap-badge.svg)](https://github.com/Aadithya-kl/grokmap)`
 - **Mondays:** a digest comment on a "Grok-map weekly digest" issue: new AI code, what the team checked, the trend, and what's still unverified. Close the issue to stop it.
+
+### Troubleshooting FAQ
+
+- **Why does `grokmap` warn about a shallow clone in CI?**
+  GitHub Actions defaults to `fetch-depth: 1`, which stops `git blame` at the latest commit so authorship is incomplete. Use full history in `actions/checkout`:
+  ```yaml
+  - uses: actions/checkout@v7
+    with:
+      fetch-depth: 0
+  ```
+- **How are git submodules and binary files handled?**
+  Grok-map only scans tracked text source files in the repository itself; binary files and git submodule contents are not blamed line-by-line. Run `grokmap` inside a submodule directory if you want to measure it separately.
+- **How do I exclude vendor or generated folders?**
+  Add ignore patterns in `.grokmap.toml` with the CLI:
+  ```bash
+  grokmap ignore "vendor/**" "dist/**" "*.generated.*"
+  ```
 
 ## Pre-commit hook
 
