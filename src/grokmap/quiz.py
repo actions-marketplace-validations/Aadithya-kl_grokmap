@@ -142,12 +142,12 @@ def build_targets(
             known = known_matcher(records, who, path, cfg, tuple(renamed.get(path, [])))
             spans = [(lo, min(hi, len(text))) for lo, hi in added]
             picked = []
-            for n, h, k in keyed_lines(text):
+            for n, h, k in keyed_lines(text, path, cfg.skip):
                 if any(lo <= n <= hi for lo, hi in spans) and known.match(h, k, None)[0] != UNDERSTOOD:
                     picked.append(n)
             if picked:
                 rs = ranges(picked)
-                targets.append(Target(path, rs, [], _slice(text, rs), _keys(text, rs)))
+                targets.append(Target(path, rs, [], _slice(text, rs), _keys(text, rs, path, cfg.skip)))
         return targets
 
     if scan is None:
@@ -175,7 +175,7 @@ def build_targets(
         if picked:
             text = read_lines(root, path)
             rs = ranges(picked)
-            targets.append(Target(path, rs, sorted(tools) or ["human"], _slice(text, rs), _keys(text, rs)))
+            targets.append(Target(path, rs, sorted(tools) or ["human"], _slice(text, rs), _keys(text, rs, path, cfg.skip)))
     return targets
 
 
@@ -187,11 +187,16 @@ def worktree_lines(root: Path, cfg: Config, path: str) -> list[Line]:
     except gitutil.GitError:
         return []
     rows = parse_blame(porcelain)
-    return [Line(rows[n - 1][0], rows[n - 1][1], h, k) for n, h, k in keyed_lines([c for _, _, c in rows])]
+    return [Line(rows[n - 1][0], rows[n - 1][1], h, k) for n, h, k in keyed_lines([c for _, _, c in rows], path, cfg.skip)]
 
 
-def _keys(text: list[str], rs: list[tuple[int, int]]) -> dict[int, str]:
-    return {n: k for n, _, k in keyed_lines(text) if any(lo <= n <= hi for lo, hi in rs)}
+def _keys(
+    text: list[str],
+    rs: list[tuple[int, int]],
+    path: str = "",
+    skip: list[str] | tuple[str, ...] = (),
+) -> dict[int, str]:
+    return {n: k for n, _, k in keyed_lines(text, path, skip) if any(lo <= n <= hi for lo, hi in rs)}
 
 
 def _under(path: str, scopes: list[str]) -> bool:
@@ -424,7 +429,7 @@ def mark(
     records = []
     for path, rs in jobs:
         text = read_lines(root, path)
-        keys = tuple(k for n, _, k in keyed_lines(text) if not rs or any(lo <= n <= hi for lo, hi in rs))
+        keys = tuple(k for n, _, k in keyed_lines(text, path, cfg.skip) if not rs or any(lo <= n <= hi for lo, hi in rs))
         if keys:
             records.append(Record(path, who, score, method, now, frozenset(), note, keys, extra))
     if records:

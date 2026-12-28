@@ -401,7 +401,7 @@ def plan_record(
             lines += sum(1 for n in shown if rs is None or any(lo <= n <= hi for lo, hi in rs))
         else:
             text = read_lines(root, p)
-            lines += sum(1 for n, _, _ in keyed_lines(text) if rs is None or any(lo <= n <= hi for lo, hi in rs))
+            lines += sum(1 for n, _, _ in keyed_lines(text, p, cfg.skip) if rs is None or any(lo <= n <= hi for lo, hi in rs))
     if lines == 0:
         raise ValueError("nothing to record: those paths have no meaningful lines (check the paths quiz_brief gave you)")
     if lines > MAX_RECORD_LINES:

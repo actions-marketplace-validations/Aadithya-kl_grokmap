@@ -75,6 +75,9 @@ DEFAULT_EXCLUDE = [
 ]
 
 
+VALID_SKIP = ("comments", "imports")
+
+
 @dataclass
 class Config:
     pass_score: float = 0.7
@@ -88,6 +91,7 @@ class Config:
     owners: dict[str, list[str]] = field(default_factory=dict)  # glob -> people who should understand it
     max_file_lines: int = 20000
     ignore_commits: list[str] = field(default_factory=list)  # formatting commits blame should look past
+    skip: list[str] = field(default_factory=list)  # optional line filters: "comments", "imports"
     people: str = "names"  # "pseudonymous": show people as stable pseudonyms instead of emails
     people_salt: str = ""
 
@@ -178,12 +182,15 @@ def _load_config(root: Path) -> Config:
     for key in ("pass_score", "decay_days", "max_debt", "max_file_lines"):
         if key in data:
             setattr(cfg, key, check_value(key, data[key]))
-    for key in ("include", "exclude", "critical", "ignore_commits"):
+    for key in ("include", "exclude", "critical", "ignore_commits", "skip"):
         if key in data:
             value = data[key]
             if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
                 raise ConfigError(f'{key} must be a list of strings, for example {key} = ["docs/**"]')
             setattr(cfg, key, list(value))
+    for s in cfg.skip:
+        if s not in VALID_SKIP:
+            raise ConfigError(f"skip entries must be in {VALID_SKIP}, not {s!r}")
     for c in cfg.ignore_commits:
         if not re.fullmatch(r"[0-9a-fA-F]{7,40}", c):
             raise ConfigError(f"ignore_commits takes commit hashes (7 to 40 hex characters), not {c!r}")
@@ -231,7 +238,7 @@ class ConfigError(ValueError):
 
 KNOWN_KEYS = {
     "pass_score", "decay_days", "max_debt", "max_file_lines", "include", "exclude", "critical",
-    "ignore_commits", "ai_patterns", "ai_commits", "people", "owners",
+    "ignore_commits", "skip", "ai_patterns", "ai_commits", "people", "owners",
 }  # fmt: skip
 
 

@@ -60,7 +60,7 @@ def file_lines(root: Path, cfg: Config, path: str, contents: str | None = None) 
     stats = Stats()
     out_lines = []
     used: set[str] = set()
-    for n, h, k in keyed_lines([content for _, _, content in rows]):
+    for n, h, k in keyed_lines([content for _, _, content in rows], rel, cfg.skip):
         lineno, sha, _ = rows[n - 1]
         entry: dict = {"line": lineno}
         if sha == _ZERO:

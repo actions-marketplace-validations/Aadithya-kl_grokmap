@@ -16,20 +16,93 @@ from grokmap.config import Config
 from grokmap.detect import Detector
 from grokmap.fsutil import UnsafePathError, safe_write
 
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 BOUNDARY = "boundary"  # a line from beyond a shallow clone's history: who wrote it is unknown
 STATE_DIR = ".grokmap"
 _TRIVIAL = re.compile(r"^[\W_]{0,3}$")
 _WS = re.compile(r"\s+")
+
+_HASH_COMMENT_EXTS = {
+    ".py",
+    ".pyi",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".rb",
+    ".pl",
+    ".r",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".conf",
+}
+_SLASH_COMMENT_EXTS = {
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".go",
+    ".rs",
+    ".java",
+    ".kt",
+    ".swift",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".scala",
+    ".php",
+    ".css",
+    ".scss",
+    ".sass",
+    ".less",
+}
+_DASH_COMMENT_EXTS = {".sql", ".lua", ".hs", ".elm", ".ada"}
+_HTML_COMMENT_EXTS = {".html", ".htm", ".xml", ".svg", ".md", ".vue", ".svelte"}
+_IMPORT_RE = re.compile(r"^(?:import\s+|from\s+\S+\s+import\s+|use\s+|#include\s*[<\"])|(?:\brequire\s*\()")
 
 
 def normalize(line: str) -> str:
     return _WS.sub(" ", line.strip())
 
 
-def is_meaningful(norm: str) -> bool:
+def is_comment_only(norm: str, path: str) -> bool:
+    ext = Path(path).suffix.lower() if path else ""
+    if norm.startswith("#") and (not ext or ext in _HASH_COMMENT_EXTS):
+        # Keep C preprocessor directives (e.g. `#include`, `#define`) out of comment skipping.
+        return ext not in _SLASH_COMMENT_EXTS
+    if norm.startswith("//") and (not ext or ext in _SLASH_COMMENT_EXTS):
+        return True
+    if norm.startswith("--") and (not ext or ext in _DASH_COMMENT_EXTS):
+        return True
+    if norm.startswith("/*") and norm.endswith("*/") and len(norm) >= 4:
+        return not ext or ext in _SLASH_COMMENT_EXTS
+    if norm.startswith("<!--") and norm.endswith("-->") and len(norm) >= 7:
+        return not ext or ext in _HTML_COMMENT_EXTS
+    return False
+
+
+def is_import_line(norm: str, path: str) -> bool:
+    del path  # reserved for future language-specific rules
+    return bool(_IMPORT_RE.search(norm))
+
+
+def is_meaningful(norm: str, path: str = "", skip: list[str] | tuple[str, ...] = ()) -> bool:
     """Skip blank lines and lone punctuation such as `}` or `});` — nothing to understand there."""
-    return bool(norm) and not _TRIVIAL.match(norm)
+    if not norm or _TRIVIAL.match(norm):
+        return False
+    if skip:
+        if "comments" in skip and is_comment_only(norm, path):
+            return False
+        if "imports" in skip and is_import_line(norm, path):
+            return False
+    return True
 
 
 def line_hash(norm: str) -> str:
@@ -52,9 +125,13 @@ def context_keys(norms: list[str]) -> list[str]:
     return out
 
 
-def keyed_lines(texts: list[str]) -> list[tuple[int, str, str]]:
+def keyed_lines(
+    texts: list[str],
+    path: str = "",
+    skip: list[str] | tuple[str, ...] = (),
+) -> list[tuple[int, str, str]]:
     """(lineno, line_hash, context key) for each meaningful line of a whole file, numbered from 1."""
-    rows = [(n, norm) for n, raw in enumerate(texts, start=1) if is_meaningful(norm := normalize(raw))]
+    rows = [(n, norm) for n, raw in enumerate(texts, start=1) if is_meaningful(norm := normalize(raw), path, skip)]
     keys = context_keys([norm for _, norm in rows])
     return [(n, line_hash(norm), k) for (n, norm), k in zip(rows, keys, strict=True)]
 
@@ -225,6 +302,7 @@ def scan_repo(root: Path, cfg: Config, use_cache: bool = True, progress=None, on
         "max_file_lines": cfg.max_file_lines,
         "shallow": scan.shallow,
         "ignore": hashlib.sha1("\n".join(ignore).encode(), usedforsecurity=False).hexdigest()[:12],
+        "skip": sorted(cfg.skip),
     }
     cache = _load_cache(root) if use_cache else _empty_cache()
     if cache["header"] != header:
@@ -264,7 +342,7 @@ def scan_repo(root: Path, cfg: Config, use_cache: bool = True, progress=None, on
         rows = parse_blame(porcelain)
         if len(rows) > cfg.max_file_lines or _minified(rows):
             return tf, None, False
-        keyed = keyed_lines([content for _, _, content in rows])
+        keyed = keyed_lines([content for _, _, content in rows], tf.path, cfg.skip)
         # in a shallow clone, blame pins everything older on the commits at the cut: unknown, not theirs
         return tf, [[rows[n - 1][0], BOUNDARY if rows[n - 1][1] in cut else rows[n - 1][1], h, k] for n, h, k in keyed], False
 
