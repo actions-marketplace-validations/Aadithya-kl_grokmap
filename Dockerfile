@@ -4,7 +4,7 @@
 # --user runs it as you, so the blame cache it keeps in /repo/.git/grokmap stays yours. The base
 # image is pinned by digest (the multi-arch index of python:3.15-slim); Dependabot (docker
 # ecosystem) bumps tag and digest together.
-FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
     && git config --system --add safe.directory /repo \
